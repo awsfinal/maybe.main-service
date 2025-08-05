@@ -1,0 +1,274 @@
+class CameraGPSCollector {
+    constructor() {
+        this.currentHeading = null;
+        this.isCollecting = false;
+        this.stream = null;
+        this.isPhotoTaken = false;
+        this.isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+        this.init();
+    }
+
+    init() {
+        console.log('초기화 시작');
+        
+        // 이벤트 리스너 등록
+        document.getElementById('startCameraBtn').onclick = () => {
+            console.log('카메라 시작 버튼 클릭됨');
+            this.startCamera();
+        };
+        
+        document.getElementById('captureBtn').onclick = () => {
+            console.log('촬영 버튼 클릭됨');
+            if (this.isPhotoTaken) {
+                this.retakePhoto();
+            } else {
+                this.capturePhotoAndGPS();
+            }
+        };
+        
+        // 나침반 센서 초기화
+        this.initCompass();
+        console.log('초기화 완료');
+    }
+
+    async startCamera() {
+        console.log('카메라 시작 중...');
+        
+        try {
+            const video = document.getElementById('cameraPreview');
+            
+            // 후방 카메라 시도
+            let stream;
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'environment' }
+                });
+                console.log('후방 카메라 성공');
+            } catch (error) {
+                console.log('후방 카메라 실패, 전방 카메라 시도');
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user' }
+                });
+                console.log('전방 카메라 성공');
+            }
+            
+            video.srcObject = stream;
+            this.stream = stream;
+            
+            // 버튼 변경
+            document.getElementById('startCameraBtn').style.display = 'none';
+            document.getElementById('captureBtn').style.display = 'inline-block';
+            
+            // iOS 나침반 권한
+            if (this.isIOS && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                DeviceOrientationEvent.requestPermission();
+            }
+            
+        } catch (error) {
+            console.error('카메라 오류:', error);
+            alert('카메라 권한을 허용해주세요.');
+        }
+    }
+
+    initCompass() {
+        if (window.DeviceOrientationEvent) {
+            window.addEventListener('deviceorientation', (event) => {
+                let heading = null;
+                
+                if (event.webkitCompassHeading !== null) {
+                    heading = event.webkitCompassHeading;
+                } else if (event.alpha !== null) {
+                    heading = this.isIOS ? event.alpha : 360 - event.alpha;
+                }
+                
+                if (heading !== null) {
+                    this.currentHeading = ((heading % 360) + 360) % 360;
+                }
+            });
+        }
+    }
+
+    async capturePhotoAndGPS() {
+        if (this.isCollecting) return;
+        
+        this.isCollecting = true;
+        this.showLoading(true);
+        
+        try {
+            // 사진 촬영
+            this.capturePhoto();
+            
+            // GPS 수집
+            const gpsData = await this.getAverageGPS();
+            
+            // 화면 표시
+            this.displayGPSData(gpsData);
+            
+            // 서버 전송
+            await this.sendToServer(gpsData);
+            
+        } catch (error) {
+            console.error('오류:', error);
+            document.getElementById('errorText').textContent = error.message;
+            document.getElementById('errorMessage').classList.remove('hidden');
+        } finally {
+            this.isCollecting = false;
+            this.showLoading(false);
+        }
+    }
+
+    capturePhoto() {
+        const video = document.getElementById('cameraPreview');
+        const canvas = document.getElementById('photoCanvas');
+        const photo = document.getElementById('capturedPhoto');
+        
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 480;
+        
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        
+        photo.src = canvas.toDataURL('image/jpeg', 0.8);
+        photo.classList.remove('hidden');
+        video.classList.add('hidden');
+        
+        this.isPhotoTaken = true;
+        document.getElementById('captureBtn').textContent = '🔄 다시 촬영';
+    }
+
+    retakePhoto() {
+        document.getElementById('capturedPhoto').classList.add('hidden');
+        document.getElementById('cameraPreview').classList.remove('hidden');
+        
+        this.isPhotoTaken = false;
+        document.getElementById('captureBtn').textContent = '📸 촬영하기';
+        
+        document.getElementById('gpsData').classList.add('hidden');
+        document.getElementById('errorMessage').classList.add('hidden');
+    }
+
+    getAverageGPS() {
+        return new Promise((resolve, reject) => {
+            if (!navigator.geolocation) {
+                reject(new Error('GPS를 지원하지 않습니다.'));
+                return;
+            }
+
+            const positions = [];
+            let attempts = 0;
+            const maxAttempts = 5;
+
+            const getPosition = () => {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        attempts++;
+                        positions.push(position);
+                        console.log(`GPS ${attempts}/5: ${position.coords.accuracy.toFixed(1)}m`);
+                        
+                        if (attempts >= maxAttempts) {
+                            resolve(this.calculateAverage(positions));
+                        } else {
+                            setTimeout(getPosition, 1000);
+                        }
+                    },
+                    (error) => {
+                        reject(new Error('GPS 오류: ' + error.message));
+                    },
+                    {
+                        enableHighAccuracy: true,
+                        timeout: 15000,
+                        maximumAge: 0
+                    }
+                );
+            };
+
+            getPosition();
+        });
+    }
+
+    calculateAverage(positions) {
+        let totalLat = 0, totalLng = 0, totalHeading = 0, totalAccuracy = 0;
+        let headingCount = 0;
+
+        positions.forEach(pos => {
+            totalLat += pos.coords.latitude;
+            totalLng += pos.coords.longitude;
+            totalAccuracy += pos.coords.accuracy;
+            
+            if (pos.coords.heading !== null && pos.coords.heading !== undefined) {
+                totalHeading += pos.coords.heading;
+                headingCount++;
+            }
+        });
+
+        let finalHeading = null;
+        let headingSource = '측정 불가';
+        
+        if (headingCount > 0) {
+            finalHeading = totalHeading / headingCount;
+            headingSource = 'GPS';
+        } else if (this.currentHeading !== null) {
+            finalHeading = this.currentHeading;
+            headingSource = '나침반';
+        }
+
+        return {
+            latitude: totalLat / positions.length,
+            longitude: totalLng / positions.length,
+            heading: finalHeading,
+            accuracy: totalAccuracy / positions.length,
+            timestamp: Date.now(),
+            deviceType: this.isIOS ? 'iOS' : 'Android',
+            headingSource: headingSource
+        };
+    }
+
+    displayGPSData(data) {
+        document.getElementById('latitude').textContent = data.latitude.toFixed(10);
+        document.getElementById('longitude').textContent = data.longitude.toFixed(10);
+        document.getElementById('heading').textContent = data.heading !== null ? 
+            `${data.heading.toFixed(1)}° (${data.headingSource})` : '측정 불가';
+        document.getElementById('accuracy').textContent = `±${data.accuracy.toFixed(1)}m`;
+        document.getElementById('timestamp').textContent = new Date(data.timestamp).toLocaleString('ko-KR');
+        
+        document.getElementById('gpsData').classList.remove('hidden');
+    }
+
+    async sendToServer(data) {
+        try {
+            const response = await fetch('/api/gps', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+            
+            if (response.ok) {
+                console.log('서버 전송 성공');
+            }
+        } catch (error) {
+            console.error('서버 전송 실패:', error);
+        }
+    }
+
+    showLoading(show) {
+        const loading = document.getElementById('loading');
+        const button = document.getElementById('captureBtn');
+        
+        if (show) {
+            loading.classList.remove('hidden');
+            button.disabled = true;
+            button.textContent = '처리 중...';
+        } else {
+            loading.classList.add('hidden');
+            button.disabled = false;
+            button.textContent = this.isPhotoTaken ? '🔄 다시 촬영' : '📸 촬영하기';
+        }
+    }
+}
+
+// 페이지 로드 시 초기화
+document.addEventListener('DOMContentLoaded', () => {
+    console.log('페이지 로드 완료');
+    new CameraGPSCollector();
+});
+

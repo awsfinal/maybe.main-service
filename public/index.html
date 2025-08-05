@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>카메라 GPS 수집기</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>📷 카메라 GPS 수집기</h1>
+        
+        <!-- 카메라 미리보기 -->
+        <div class="camera-section">
+            <video id="cameraPreview" class="camera-preview" autoplay playsinline></video>
+            <canvas id="photoCanvas" class="photo-canvas hidden"></canvas>
+            <img id="capturedPhoto" class="captured-photo hidden">
+        </div>
+        
+        <!-- 촬영 버튼 -->
+        <div class="button-section">
+            <button id="startCameraBtn" class="camera-button">
+                📷 카메라 시작
+            </button>
+            <button id="captureBtn" class="capture-button hidden">
+                📸 촬영하기
+            </button>
+        </div>
+        
+        <!-- 로딩 상태 -->
+        <div id="loading" class="loading hidden">
+            <div class="spinner"></div>
+            <p>사진 촬영 및 GPS 데이터를 수집하고 있습니다...</p>
+        </div>
+        
+        <!-- GPS 데이터 표시 -->
+        <div id="gpsData" class="gps-data hidden">
+            <h3>📍 촬영 위치 정보</h3>
+            <div class="data-item">
+                <span class="label">위도:</span>
+                <span id="latitude" class="value">-</span>
+            </div>
+            <div class="data-item">
+                <span class="label">경도:</span>
+                <span id="longitude" class="value">-</span>
+            </div>
+            <div class="data-item">
+                <span class="label">방위각:</span>
+                <span id="heading" class="value">-</span>
+            </div>
+            <div class="data-item">
+                <span class="label">오차 범위:</span>
+                <span id="accuracy" class="value">-</span>
+            </div>
+            <div class="data-item">
+                <span class="label">촬영 시간:</span>
+                <span id="timestamp" class="value">-</span>
+            </div>
+        </div>
+        
+        <!-- 에러 메시지 -->
+        <div id="errorMessage" class="error-message hidden">
+            <h3>⚠️ 오류 발생</h3>
+            <p id="errorText"></p>
+        </div>
+        
+        <!-- 권한 안내 -->
+        <div class="info-section">
+            <h4>📋 사용 안내</h4>
+            <ul>
+                <li>카메라 권한을 허용해주세요</li>
+                <li>GPS 위치 권한을 허용해주세요</li>
+                <li>이동 중일 때 더 정확한 방위 정보를 얻을 수 있습니다</li>
+                <li>실외에서 더 정확한 GPS 정보를 얻을 수 있습니다</li>
+            </ul>
+        </div>
+    </div>
+    
+    <script src="script.js"></script>
+</body>
+</html>
